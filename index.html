@@ -1089,6 +1089,14 @@
                 <span class="text-[10px] bg-indigo-100 text-indigo-800 px-1.5 py-0.2 rounded font-bold">연동</span>
               </button>
             </li>
+            <li>
+              <button onclick="switchTemplate('packing-box-label')" class="menu-item w-full text-left px-3 py-2 rounded-lg flex items-center justify-between text-slate-500 hover:bg-slate-50 transition-colors">
+                <span class="flex items-center gap-2">
+                  <span class="text-xs text-slate-500 font-mono">4.2</span> 패킹 박스 라벨(A4)
+                </span>
+                <span class="text-[10px] bg-indigo-100 text-indigo-800 px-1.5 py-0.2 rounded font-bold">자동맞춤</span>
+              </button>
+            </li>
           </ul>
         </div>
 
@@ -1276,7 +1284,7 @@
     // Multi-room generated signs database
     let generatedRooms = [];
     let selectedRoomIndex = 0; // Current previewing room index
-    let viewMode = 'single'; // 'single' or 'all'
+    let viewMode = 'all'; // 'single' or 'all' (기본: 전체출력)
 
     function seatingRoomCount() {
       const cols = Math.max(1, Number(seatingState.cols) || 1);
@@ -4487,11 +4495,11 @@
 
       'packing-box-label': {
         id: 'packing-box-label',
-        category: '4.3 패킹라벨',
+        category: '4.2 패킹라벨',
         title: '패킹 박스 라벨(A4 전지라벨)',
         orientation: 'sheet-a4-landscape',
         orientationName: 'A4 가로형 (297×210mm)',
-        tip: '운영 개요의 시험명, 고객사, 고사장, 시행 일자, 기업 CI가 이 라벨에 표시됩니다.',
+        tip: '운영 개요의 시험명, 고객사, 고사장, 시행 일자, 기업 CI가 표시됩니다. 글이 길면 A4 안에서 글자 크기가 자동으로 줄어듭니다.',
         data: {},
         render: function() {
           const ci = masterConfig.companyCi
@@ -4500,11 +4508,11 @@
           return `
             <div class="w-full h-full bg-white text-black flex flex-col items-center box-border" style="container-type:size;padding:5.5cqh 5cqw 4cqh;">
               <div class="shrink-0 border-black font-black text-center" style="border-width:0.28cqw;font-size:5.16cqw;line-height:1.15;padding:0.65cqh 2.2cqw;letter-spacing:0.04em;">관계자 외 절대 <span style="color:#e10600;">개봉금지</span></div>
-              <div class="flex-1 w-full flex flex-col items-center justify-center text-center">
-                <div class="font-bold" style="font-size:5.46cqw;">${escapeHtml(masterConfig.examTitle || '')}</div>
-                <div class="font-black leading-none" style="margin-top:1.5cqh;font-size:13.728cqw;letter-spacing:-0.03em;">${escapeHtml(masterConfig.clientName || '')}</div>
-                <div class="font-bold" style="margin-top:1lh;font-size:4.44cqw;line-height:1.2;">( ${escapeHtml(masterConfig.examVenue || '')} )</div>
-                <div class="font-bold" style="margin-top:1lh;font-size:4.08cqw;line-height:1.2;color:#2f6bff;letter-spacing:0.18em;padding-left:0.18em;">${escapeHtml(formatKoreanDate(masterConfig.examDate))}</div>
+              <div id="boxFitArea" class="flex-1 w-full min-h-0 flex flex-col items-center justify-center text-center overflow-hidden" style="gap:1.6cqh;">
+                <div class="box-fit font-bold w-full" data-base="5.46" style="font-size:5.46cqw;line-height:1.2;word-break:keep-all;overflow-wrap:anywhere;">${escapeHtml(masterConfig.examTitle || '')}</div>
+                <div class="box-fit font-black w-full" data-base="13.728" style="font-size:13.728cqw;line-height:1.1;letter-spacing:-0.03em;word-break:keep-all;overflow-wrap:anywhere;">${escapeHtml(masterConfig.clientName || '')}</div>
+                <div class="box-fit font-bold w-full" data-base="4.44" style="font-size:4.44cqw;line-height:1.2;word-break:keep-all;overflow-wrap:anywhere;">${masterConfig.examVenue ? '( ' + escapeHtml(masterConfig.examVenue) + ' )' : ''}</div>
+                <div class="box-fit font-bold w-full" data-base="4.08" style="font-size:4.08cqw;line-height:1.2;color:#2f6bff;letter-spacing:0.18em;padding-left:0.18em;">${escapeHtml(formatKoreanDate(masterConfig.examDate))}</div>
               </div>
               <div class="shrink-0 flex justify-center items-center" style="width:68%;min-height:16cqh;">${ci}</div>
             </div>
@@ -5150,6 +5158,9 @@
       frame.style.display = 'block';
     }
 
+    window.addEventListener('beforeprint', () => { if (currentTemplateId === 'packing-box-label') fitBoxLabel(); });
+    window.addEventListener('resize', () => { if (currentTemplateId === 'packing-box-label') fitBoxLabel(); });
+
     function reloadEmbedTool() {
       const tpl = templates[currentTemplateId];
       if (!tpl || !tpl.embed) return;
@@ -5229,6 +5240,9 @@
       if (currentTemplateId === 'floor-layout') {
         requestAnimationFrame(() => requestAnimationFrame(fitFloorText));
       }
+      if (currentTemplateId === 'packing-box-label') {
+        requestAnimationFrame(() => requestAnimationFrame(fitBoxLabel));
+      }
     }
 
     function updatePrintTip() {
@@ -5241,6 +5255,21 @@
           : currentTemplateId === 'attendance-kakao' || currentTemplateId === 'attendance-kakao-manual'
             ? '표는 이미지로 저장해 카카오톡에 올립니다. 인쇄할 때는 [배경 그래픽 포함]을 켜고 [머리글 및 바닥글]은 끄세요.'
           : '실제 인쇄 시 브라우저 인쇄 설정에서 [배경 그래픽 포함], 여백 [기본]으로 두고 [머리글 및 바닥글]은 끄세요. 날짜, 문서 제목, 파일 경로, 쪽번호가 사라집니다. 여백 [없음]으로 두면 사방 1cm가 사라집니다.';
+    }
+
+    // 패킹 박스 라벨: 기관명·시험명·시험장이 길어도 A4 안에서 잘리지 않도록 글자 크기를 자동 축소
+    function fitBoxLabel() {
+      const area = document.getElementById('boxFitArea');
+      if (!area) return;
+      const items = [...area.querySelectorAll('.box-fit')];
+      const sheet = document.getElementById('printSheet');
+      const cw = sheet ? sheet.clientWidth : 0;
+      if (!cw) return;
+      let scale = 1;
+      const apply = () => items.forEach(el => { el.style.fontSize = (parseFloat(el.dataset.base) * scale * cw / 100) + 'px'; });
+      const fits = () => area.scrollHeight <= area.clientHeight + 1 && items.every(el => el.scrollWidth <= el.clientWidth + 1);
+      apply();
+      while (scale > 0.25 && !fits()) { scale *= 0.94; apply(); }
     }
 
     function fitFloorText() {
@@ -6283,7 +6312,7 @@
       Object.keys(embedFrames).forEach(key => { embedFrames[key].remove(); delete embedFrames[key]; });
       generatedRooms = [];
       selectedRoomIndex = 0;
-      viewMode = 'single';
+      viewMode = 'all';
       generateRoomSigns();
       syncMasterToTemplates();
       syncPlaceTerms();
