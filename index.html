@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>A-I-ONE 필기전형 세팅 솔루션 v1.4</title>
+  <title>A-I-ONE 필기전형 세팅 솔루션 v1.5</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Phosphor Icons for rich clean iconography -->
@@ -848,6 +848,7 @@
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
 
+  <input type="file" id="settingsImportInput" accept=".html,.htm,text/html" class="hidden" onchange="importSavedHtml(this)">
   <!-- Top App Navigation Bar (No Print) -->
   <header class="no-print bg-white border-b border-slate-200 sticky top-0 z-40 px-4 lg:px-6 py-3 flex items-center justify-between shadow-sm">
     <div class="flex items-center gap-3">
@@ -859,7 +860,7 @@
           <i class="ph ph-identification-badge"></i>
         </span>
         <div>
-          <h1 class="text-base font-bold text-slate-900 leading-tight">A-I-ONE 필기전형 세팅 솔루션 <span class="ml-1 align-middle text-[10px] font-semibold bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">v1.4</span></h1>
+          <h1 class="text-base font-bold text-slate-900 leading-tight">A-I-ONE 필기전형 세팅 솔루션 <span class="ml-1 align-middle text-[10px] font-semibold bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">v1.5</span></h1>
           <p class="text-xs text-slate-500">고사장 부착물 · 행정서식 · 응시율 보고서 · 패킹라벨 · 모바일 시험실 조회(QR) 통합 솔루션</p>
         </div>
       </div>
@@ -872,6 +873,10 @@
         <input type="text" id="globalExamTitle" value="" placeholder="채용 건명을 입력하세요" 
                class="bg-transparent border-none focus:outline-none focus:ring-0 text-slate-800 font-medium w-64">
       </div>
+      <button onclick="openSettingsImport()" title="이전에 다운로드한 솔루션 파일의 설정을 불러옵니다" class="hide-in-embed flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium rounded-lg border border-slate-300 transition-all">
+        <i class="ph ph-upload-simple text-lg"></i>
+        <span class="hidden sm:inline">설정 불러오기</span>
+      </button>
       <button onclick="saveOrPrint()" title="인쇄하거나 PDF로 저장합니다" class="hide-in-embed flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-all shadow-sm shadow-blue-200 active:scale-95">
         <i class="ph ph-printer text-lg"></i>
         <span>저장(출력)</span>
@@ -4821,6 +4826,78 @@
       showToast('설정 파일을 다운로드했습니다.');
     }
 
+    // v1.5: 이전에 다운로드한 솔루션 파일(.html)의 설정을 현재 화면으로 불러옵니다.
+    function openSettingsImport() {
+      const input = document.getElementById('settingsImportInput');
+      if (!input) return;
+      input.value = '';
+      input.click();
+    }
+
+    function extractSavedSettings(text) {
+      const match = String(text).match(/<script[^>]*id=["']saved-settings["'][^>]*>([\s\S]*?)<\/script>/i);
+      if (!match) return { error: '솔루션 파일이 아닙니다. 「다운로드」 버튼으로 저장한 .html 파일을 선택해 주세요.' };
+      let data = null;
+      try { data = JSON.parse(match[1].trim() || 'null'); } catch (error) { data = null; }
+      if (!data || typeof data !== 'object') {
+        return { error: '이 파일에는 저장된 설정이 없습니다. 운영 개요에서 [설정 저장] 후 [다운로드]한 파일을 선택해 주세요.' };
+      }
+      if (data.defaultsVersion !== DEFAULTS_VERSION) {
+        return { error: '설정 형식이 달라 불러올 수 없는 파일입니다.' };
+      }
+      return { data };
+    }
+
+    function applyImportedSettings(saved) {
+      if (BLANK_SETTINGS) applySettingsObject(JSON.parse(JSON.stringify(BLANK_SETTINGS)));
+      applySettingsObject(saved);
+      Object.keys(embedFrames).forEach(key => { embedFrames[key].remove(); delete embedFrames[key]; });
+      generatedRooms = [];
+      selectedRoomIndex = 0;
+      viewMode = 'all';
+      generateRoomSigns();
+      syncMasterToTemplates();
+      if (Array.isArray(saved.generatedRooms) && saved.generatedRooms.length) {
+        const expected = Math.max(1, parseInt(masterConfig.totalRoomsCount, 10) || 1);
+        const numbered = saved.generatedRooms.filter(room => /^\d+\s/.test(String(room.roomNumber || '')));
+        if (numbered.length === expected) {
+          const extras = generatedRooms.filter(room => room.roomIndex === 'hq' || String(room.roomIndex || '').startsWith('spare-'));
+          generatedRooms = numbered.concat(extras);
+        } else if (saved.generatedRooms.length === generatedRooms.length) {
+          generatedRooms = saved.generatedRooms;
+        }
+      }
+      syncPlaceTerms();
+      try { persistSettings(); } catch (error) { /* 저장 공간 부족 시 화면 반영만 유지 */ }
+      const titleInput = document.getElementById('globalExamTitle');
+      if (titleInput) titleInput.value = masterConfig.examTitle || '';
+      switchTemplate(currentTemplateId);
+    }
+
+    function importSavedHtml(input) {
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = extractSavedSettings(reader.result);
+        if (result.error) { showToast(result.error); alert(result.error); return; }
+        const d = result.data;
+        const mc = d.masterConfig || {};
+        const people = d.seatingState && Array.isArray(d.seatingState.candidates) ? d.seatingState.candidates.length : 0;
+        const summary = [mc.clientName, mc.examTitle].filter(Boolean).join(' / ') || file.name;
+        if (!confirm(`「${summary}」 설정을 불러옵니다.\n응시자 ${people}명 포함.\n\n지금 화면에 입력된 내용은 이 파일의 내용으로 바뀝니다. 계속할까요?`)) return;
+        try {
+          applyImportedSettings(d);
+          showToast(`설정을 불러왔습니다. (${summary})`);
+        } catch (error) {
+          console.error(error);
+          showToast('설정을 불러오는 중 오류가 발생했습니다.');
+        }
+      };
+      reader.onerror = () => showToast('파일을 읽지 못했습니다.');
+      reader.readAsText(file, 'utf-8');
+    }
+
     function initApp() {
       BLANK_SETTINGS = JSON.parse(JSON.stringify(settingsSnapshot()));
       const saved = loadSavedSettings();
@@ -5774,7 +5851,11 @@
             <i class="ph ph-download-simple"></i>
             <span>다운로드</span>
           </button>
-          <p class="text-[11px] text-slate-500 leading-tight">다운로드 파일명: 고객사_채용 시험명_시험 시행 일자.html</p>
+          <button onclick="openSettingsImport()" class="w-full py-2 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs rounded-lg transition-all shadow-sm border border-slate-300 flex items-center justify-center gap-1.5">
+            <i class="ph ph-upload-simple"></i>
+            <span>다운로드한 파일 업로드(설정 불러오기)</span>
+          </button>
+          <p class="text-[11px] text-slate-500 leading-tight">다운로드 파일명: 고객사_채용 시험명_시험 시행 일자.html<br>이전 버전(v1.3~)에서 저장한 파일도 불러올 수 있습니다.</p>
         `;
         container.appendChild(actionBox);
 
